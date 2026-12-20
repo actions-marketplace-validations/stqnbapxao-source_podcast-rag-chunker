@@ -1,0 +1,54 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "podcast-rag-chunker"
+version = "0.1.0"
+description = "Offline Podcast RSS audio-URL preflight & SRT/VTT/JSON/Markdown speaker-turn-safe RAG chunker CLI and GitHub Action (zero heavy ML deps)."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+authors = [{ name = "StructMint" }]
+keywords = [
+    "podcast",
+    "rag",
+    "chunking",
+    "srt",
+    "vtt",
+    "rss",
+    "transcript",
+    "github-action",
+    "cli",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Multimedia :: Sound/Audio",
+    "Topic :: Text Processing",
+]
+dependencies = []
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+]
+
+[project.scripts]
+podcast-rag-chunker = "podcast_rag_chunker.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/stqnbapxao-source/podcast-rag-chunker"
+Repository = "https://github.com/stqnbapxao-source/podcast-rag-chunker"
+Issues = "https://github.com/stqnbapxao-source/podcast-rag-chunker/issues"
+Cloud = "https://stqnbapxao-source.github.io/structmint-blue-ocean-benchmarks/"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

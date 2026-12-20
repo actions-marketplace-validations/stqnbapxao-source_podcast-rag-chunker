@@ -1,0 +1,20 @@
+WEBVTT - Engineering Systems Weekly Ep. 14
+
+NOTE
+Synthetic WebVTT fixture for podcast-rag-chunker.
+Demonstrates <v Speaker> tags, cue settings, and multi-cue turns.
+
+00:00:02.000 --> 00:00:09.500 align:start position:0%
+<v Maya Chen>Welcome back to Engineering Systems Weekly. Today we are unpacking why naive fixed-character chunkers break podcast RAG search.</v>
+
+00:00:10.000 --> 00:00:18.200
+<v Maya Chen>When you split every 500 characters blindly, a guest's answer gets sliced right across a speaker handoff.</v>
+
+00:00:19.000 --> 00:00:28.400
+<v Liam Patel>Exactly, Maya. Even worse, when people dump raw caption lines into vector search, they lose the [HH:MM:SS] playback jump link completely.</v>
+
+00:00:29.000 --> 00:00:38.800
+<v Liam Patel>Grouping cues by speaker turn and keeping each chunk bounded under a predictable token budget solves retrieval precision &amp; citation grounding together.</v>
+
+00:00:39.500 --> 00:00:49.000
+<v Maya Chen>And before you ever spend money running Whisper on a podcast RSS feed, run offline preflight to catch blob: URLs and HTML episode pages first.</v>

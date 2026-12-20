@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"
+     xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
+  <channel>
+    <title>Broken Feed Preflight Demo</title>
+    <link>https://example.org/broken-show</link>
+    <description>Synthetic Podcast RSS feed exposing common non-audio enclosure failures.</description>
+    <item>
+      <guid>ep-ok-1</guid>
+      <title>Episode 1: Direct MP3 Enclosure</title>
+      <link>https://example.org/broken-show/ep-1</link>
+      <pubDate>Mon, 14 Dec 2026 10:00:00 GMT</pubDate>
+      <itunes:duration>00:12:30</itunes:duration>
+      <enclosure url="https://cdn.example.org/audio/ep-1.mp3" type="audio/mpeg" length="12040000" />
+    </item>
+    <item>
+      <guid>ep-blob-2</guid>
+      <title>Episode 2: Browser Blob URL Leak</title>
+      <link>https://example.org/broken-show/ep-2</link>
+      <pubDate>Sun, 13 Dec 2026 10:00:00 GMT</pubDate>
+      <enclosure url="blob:https://studio.example.org/550e8400-e29b-41d4-a716-446655440000" type="audio/mpeg" length="1024" />
+    </item>
+    <item>
+      <guid>ep-html-3</guid>
+      <title>Episode 3: HTML Webpage Instead of MP3</title>
+      <link>https://example.org/broken-show/ep-3.html</link>
+      <pubDate>Sat, 12 Dec 2026 10:00:00 GMT</pubDate>
+      <enclosure url="https://example.org/broken-show/ep-3.html" type="text/html" length="48210" />
+    </item>
+    <item>
+      <guid>ep-apple-4</guid>
+      <title>Episode 4: Web Player Page URL</title>
+      <link>https://podcasts.apple.com/us/podcast/demo/id123456789?i=100067890</link>
+      <pubDate>Fri, 11 Dec 2026 10:00:00 GMT</pubDate>
+      <enclosure url="https://podcasts.apple.com/us/podcast/demo/id123456789?i=100067890" type="audio/mpeg" length="0" />
+    </item>
+    <item>
+      <guid>ep-missing-5</guid>
+      <title>Episode 5: Missing Enclosure Tag</title>
+      <link>https://example.org/broken-show/ep-5</link>
+      <pubDate>Thu, 10 Dec 2026 10:00:00 GMT</pubDate>
+    </item>
+  </channel>
+</rss>

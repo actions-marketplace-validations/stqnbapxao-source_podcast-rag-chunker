@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install package and test dependencies
+        run: python -m pip install --no-cache-dir -e ".[dev]"
+      - name: Run pytest suite
+        run: pytest -q
+      - name: Verify CLI subcommands and exit codes on synthetic fixtures
+        run: |
+          podcast-rag-chunker preflight examples/demo-feed-valid.xml --format json | head -n 12
+          set +e
+          podcast-rag-chunker preflight examples/demo-feed-broken.xml --format markdown
+          BROKEN_EC=$?
+          set -e
+          test "$BROKEN_EC" -eq 1
+
+          podcast-rag-chunker chunk examples/demo-episode.vtt \
+            --rss examples/demo-feed-valid.xml \
+            --episode-guid ep-014-rag-chunking \
+            --format jsonl | head -n 2
+
+          podcast-rag-chunker inspect examples/demo-episode.srt --format json
+
+          set +e
+          podcast-rag-chunker chunk examples/missing-file.vtt 2>/dev/null
+          ERR_EC=$?
+          set -e
+          test "$ERR_EC" -eq 2
+
+  action-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Smoke test clean RSS preflight + VTT chunking
+        id: clean_run
+        uses: ./
+        with:
+          rss_path: examples/demo-feed-valid.xml
+          transcript_path: examples/demo-episode.vtt
+          episode_guid: ep-014-rag-chunking
+          output_path: /tmp/demo-rag-chunks.jsonl
+          output_format: jsonl
+          max_tokens: "90"
+          overlap_tokens: "15"
+          fail_on_invalid_urls: "true"
+      - name: Smoke test broken RSS preflight catch (exit code 1 surfaced cleanly)
+        id: broken_run
+        uses: ./
+        with:
+          rss_path: examples/demo-feed-broken.xml
+          fail_on_invalid_urls: "false"
+      - name: Assert Action outputs
+        run: |
+          test "${{ steps.clean_run.outputs.preflight_exit_code }}" = "0"
+          test "${{ steps.clean_run.outputs.valid_audio_urls }}" = "2"
+          test "${{ steps.clean_run.outputs.invalid_audio_urls }}" = "0"
+          test "${{ steps.clean_run.outputs.chunk_count }}" -ge 1
+          test -s /tmp/demo-rag-chunks.jsonl
+          test "${{ steps.broken_run.outputs.preflight_exit_code }}" = "1"
+          test "${{ steps.broken_run.outputs.valid_audio_urls }}" = "1"
+          test "${{ steps.broken_run.outputs.invalid_audio_urls }}" = "4"

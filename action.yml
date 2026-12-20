@@ -1,0 +1,253 @@
+name: "StructMint Podcast RSS Preflight & RAG Chunker"
+author: "StructMint"
+description: "Offline Podcast RSS audio-URL preflight (catches blob: and HTML pages) and speaker-turn-safe SRT/VTT/JSON/Markdown RAG chunking."
+branding:
+  icon: "mic"
+  color: "purple"
+
+inputs:
+  transcript_path:
+    description: "Optional path to local .srt, .vtt, .json, or .md transcript file to chunk"
+    required: false
+    default: ""
+  rss_path:
+    description: "Optional path to local Podcast RSS 2.0 or Atom XML feed to preflight and/or read episode metadata"
+    required: false
+    default: ""
+  output_path:
+    description: "Optional path to save generated RAG chunks (when transcript_path is set)"
+    required: false
+    default: ""
+  output_format:
+    description: "Chunk output format: jsonl, json, or markdown"
+    required: false
+    default: "jsonl"
+  max_tokens:
+    description: "Maximum estimated tokens per RAG chunk"
+    required: false
+    default: "350"
+  overlap_tokens:
+    description: "Target token overlap between adjacent RAG chunks"
+    required: false
+    default: "40"
+  episode_guid:
+    description: "Optional episode GUID in rss_path for metadata enrichment"
+    required: false
+    default: ""
+  episode_title:
+    description: "Optional episode title override or selector in rss_path"
+    required: false
+    default: ""
+  split_on_speaker:
+    description: "Set to 'true' to force single-speaker-only RAG chunks"
+    required: false
+    default: "false"
+  fail_on_invalid_urls:
+    description: "Set to 'true' to fail the step when rss_path preflight detects invalid/non-audio enclosure URLs"
+    required: false
+    default: "true"
+
+outputs:
+  preflight_exit_code:
+    description: "Raw preflight CLI exit code (0 clean, 1 invalid audio URLs, 2 error; empty if rss_path omitted)"
+    value: ${{ steps.run_chunker.outputs.preflight_exit_code }}
+  valid_audio_urls:
+    description: "Count of valid direct audio URLs discovered during RSS preflight"
+    value: ${{ steps.run_chunker.outputs.valid_audio_urls }}
+  invalid_audio_urls:
+    description: "Count of invalid/non-audio URLs caught during RSS preflight"
+    value: ${{ steps.run_chunker.outputs.invalid_audio_urls }}
+  chunk_count:
+    description: "Total RAG chunks produced (0 if transcript_path omitted)"
+    value: ${{ steps.run_chunker.outputs.chunk_count }}
+  total_tokens:
+    description: "Total estimated tokens across generated RAG chunks"
+    value: ${{ steps.run_chunker.outputs.total_tokens }}
+  output_path:
+    description: "Saved chunk output path when output_path input was provided"
+    value: ${{ steps.run_chunker.outputs.output_path }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.11"
+
+    - name: Install podcast-rag-chunker
+      shell: bash
+      run: |
+        python -m pip install --quiet --no-deps --no-cache-dir "${GITHUB_ACTION_PATH}"
+
+    - name: Run offline Podcast RSS preflight and RAG chunker
+      id: run_chunker
+      shell: bash
+      env:
+        INPUT_TRANSCRIPT_PATH: ${{ inputs.transcript_path }}
+        INPUT_RSS_PATH: ${{ inputs.rss_path }}
+        INPUT_OUTPUT_PATH: ${{ inputs.output_path }}
+        INPUT_OUTPUT_FORMAT: ${{ inputs.output_format }}
+        INPUT_MAX_TOKENS: ${{ inputs.max_tokens }}
+        INPUT_OVERLAP_TOKENS: ${{ inputs.overlap_tokens }}
+        INPUT_EPISODE_GUID: ${{ inputs.episode_guid }}
+        INPUT_EPISODE_TITLE: ${{ inputs.episode_title }}
+        INPUT_SPLIT_ON_SPEAKER: ${{ inputs.split_on_speaker }}
+        INPUT_FAIL_ON_INVALID_URLS: ${{ inputs.fail_on_invalid_urls }}
+      run: |
+        set -euo pipefail
+
+        if [[ -z "$INPUT_RSS_PATH" && -z "$INPUT_TRANSCRIPT_PATH" ]]; then
+          echo "::error::Provide at least one of 'rss_path' or 'transcript_path'."
+          exit 2
+        fi
+
+        TMP_DIR="$(mktemp -d "${RUNNER_TEMP:-/tmp}/podcast-rag-chunker.XXXXXX")"
+        trap 'rm -rf "$TMP_DIR"' EXIT
+
+        PREFLIGHT_EC=""
+        VALID_COUNT="0"
+        INVALID_COUNT="0"
+        CHUNK_COUNT="0"
+        TOTAL_TOKENS="0"
+        FINAL_OUTPUT_PATH=""
+
+        if [[ -n "$INPUT_RSS_PATH" ]]; then
+          if [[ ! -f "$INPUT_RSS_PATH" ]]; then
+            echo "::error::RSS feed file not found: '$INPUT_RSS_PATH'."
+            exit 2
+          fi
+
+          PREFLIGHT_JSON="$TMP_DIR/preflight.json"
+          PREFLIGHT_MD="$TMP_DIR/preflight.md"
+
+          set +e
+          podcast-rag-chunker preflight "$INPUT_RSS_PATH" --format json --output "$PREFLIGHT_JSON"
+          PREFLIGHT_EC=$?
+          set -e
+
+          if [[ "$PREFLIGHT_EC" -ne 0 && "$PREFLIGHT_EC" -ne 1 ]]; then
+            echo "::error::RSS preflight failed to parse feed (exit code $PREFLIGHT_EC)."
+            exit "$PREFLIGHT_EC"
+          fi
+
+          read -r VALID_COUNT INVALID_COUNT < <(
+            python -c "import json,sys; s=json.load(open(sys.argv[1],encoding='utf-8'))['summary']; print(s['valid_audio_count'], s['invalid_audio_count'])" "$PREFLIGHT_JSON"
+          )
+
+          set +e
+          podcast-rag-chunker preflight "$INPUT_RSS_PATH" --format markdown --output "$PREFLIGHT_MD"
+          MD_EC=$?
+          set -e
+
+          if [[ "$MD_EC" -ne "$PREFLIGHT_EC" ]] || [[ ! -s "$PREFLIGHT_MD" ]]; then
+            echo "::error::Markdown preflight report failed or diverged from JSON result (json=$PREFLIGHT_EC, md=$MD_EC)."
+            exit 2
+          fi
+
+          if [[ -n "${GITHUB_STEP_SUMMARY:-}" && -f "$PREFLIGHT_MD" ]]; then
+            cat "$PREFLIGHT_MD" >> "$GITHUB_STEP_SUMMARY"
+          fi
+        fi
+
+        if [[ -n "$INPUT_TRANSCRIPT_PATH" ]]; then
+          if [[ ! -f "$INPUT_TRANSCRIPT_PATH" ]]; then
+            echo "::error::Transcript file not found: '$INPUT_TRANSCRIPT_PATH'."
+            exit 2
+          fi
+
+          CHUNK_OUT="$TMP_DIR/chunks.out"
+          STATS_JSON="$TMP_DIR/chunks.stats.json"
+          INSPECT_MD="$TMP_DIR/inspect.md"
+
+          CHUNK_CMD=(
+            podcast-rag-chunker chunk "$INPUT_TRANSCRIPT_PATH"
+            --format "$INPUT_OUTPUT_FORMAT"
+            --max-tokens "$INPUT_MAX_TOKENS"
+            --overlap-tokens "$INPUT_OVERLAP_TOKENS"
+            --output "$CHUNK_OUT"
+          )
+          STATS_CMD=(
+            podcast-rag-chunker chunk "$INPUT_TRANSCRIPT_PATH"
+            --format json
+            --max-tokens "$INPUT_MAX_TOKENS"
+            --overlap-tokens "$INPUT_OVERLAP_TOKENS"
+            --output "$STATS_JSON"
+          )
+          if [[ -n "$INPUT_RSS_PATH" ]]; then
+            CHUNK_CMD+=(--rss "$INPUT_RSS_PATH")
+            STATS_CMD+=(--rss "$INPUT_RSS_PATH")
+          fi
+          if [[ -n "$INPUT_EPISODE_GUID" ]]; then
+            CHUNK_CMD+=(--episode-guid "$INPUT_EPISODE_GUID")
+            STATS_CMD+=(--episode-guid "$INPUT_EPISODE_GUID")
+          fi
+          if [[ -n "$INPUT_EPISODE_TITLE" ]]; then
+            CHUNK_CMD+=(--episode-title "$INPUT_EPISODE_TITLE")
+            STATS_CMD+=(--episode-title "$INPUT_EPISODE_TITLE")
+          fi
+          if [[ "$INPUT_SPLIT_ON_SPEAKER" == "true" ]]; then
+            CHUNK_CMD+=(--split-on-speaker)
+            STATS_CMD+=(--split-on-speaker)
+          fi
+
+          set +e
+          "${CHUNK_CMD[@]}"
+          CHUNK_EC=$?
+          set -e
+          if [[ "$CHUNK_EC" -ne 0 ]] || [[ ! -s "$CHUNK_OUT" ]]; then
+            echo "::error::Transcript chunking failed (exit code $CHUNK_EC)."
+            exit "${CHUNK_EC:-2}"
+          fi
+
+          set +e
+          "${STATS_CMD[@]}"
+          STATS_EC=$?
+          set -e
+          if [[ "$STATS_EC" -ne 0 ]] || [[ ! -s "$STATS_JSON" ]]; then
+            echo "::error::Chunk metadata summary generation failed (exit code $STATS_EC)."
+            exit "${STATS_EC:-2}"
+          fi
+
+          read -r CHUNK_COUNT TOTAL_TOKENS < <(
+            python -c "import json,sys; s=json.load(open(sys.argv[1],encoding='utf-8'))['summary']; print(s['chunk_count'], s['total_tokens'])" "$STATS_JSON"
+          )
+
+          if [[ "$INPUT_OUTPUT_FORMAT" == "markdown" ]]; then
+            cp "$CHUNK_OUT" "$INSPECT_MD"
+          else
+            set +e
+            podcast-rag-chunker inspect "$INPUT_TRANSCRIPT_PATH" --max-tokens "$INPUT_MAX_TOKENS" --overlap-tokens "$INPUT_OVERLAP_TOKENS" --format markdown --output "$INSPECT_MD"
+            INSPECT_EC=$?
+            set -e
+            if [[ "$INSPECT_EC" -ne 0 ]] || [[ ! -s "$INSPECT_MD" ]]; then
+              echo "::error::Transcript inspection failed (exit code $INSPECT_EC)."
+              exit "${INSPECT_EC:-2}"
+            fi
+          fi
+
+          if [[ -n "${GITHUB_STEP_SUMMARY:-}" && -f "$INSPECT_MD" ]]; then
+            cat "$INSPECT_MD" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+          if [[ -n "$INPUT_OUTPUT_PATH" ]]; then
+            python -c "import os,sys; t,tr,rs=sys.argv[1:4]; os.path.exists(t) and any(p and os.path.exists(p) and os.path.samefile(t,p) for p in (tr,rs)) and sys.exit('output_path must not overwrite an input file.')" "$INPUT_OUTPUT_PATH" "$INPUT_TRANSCRIPT_PATH" "$INPUT_RSS_PATH"
+            mkdir -p "$(dirname "$INPUT_OUTPUT_PATH")"
+            cp "$CHUNK_OUT" "$INPUT_OUTPUT_PATH"
+            FINAL_OUTPUT_PATH="$INPUT_OUTPUT_PATH"
+          fi
+        fi
+
+        {
+          echo "preflight_exit_code=$PREFLIGHT_EC"
+          echo "valid_audio_urls=$VALID_COUNT"
+          echo "invalid_audio_urls=$INVALID_COUNT"
+          echo "chunk_count=$CHUNK_COUNT"
+          echo "total_tokens=$TOTAL_TOKENS"
+          echo "output_path=$FINAL_OUTPUT_PATH"
+        } >> "$GITHUB_OUTPUT"
+
+        if [[ "$PREFLIGHT_EC" == "1" && "$INPUT_FAIL_ON_INVALID_URLS" == "true" ]]; then
+          echo "::error::Podcast RSS preflight caught $INVALID_COUNT invalid/non-audio URL(s)."
+          exit 1
+        fi

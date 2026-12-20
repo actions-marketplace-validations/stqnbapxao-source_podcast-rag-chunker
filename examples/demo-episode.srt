@@ -1,0 +1,15 @@
+1
+00:00:02,000 --> 00:00:09,500
+Maya Chen: Welcome back to Engineering Systems Weekly. Today we are unpacking why naive fixed-character chunkers break podcast RAG search.
+
+2
+00:00:10,000 --> 00:00:18,200
+Maya Chen: When you split every 500 characters blindly, a guest's answer gets sliced right across a speaker handoff.
+
+3
+00:00:19,000 --> 00:00:28,400
+Liam Patel: <i>Exactly</i>, Maya. Even worse, raw caption lines lose the <b>[HH:MM:SS]</b> playback jump link completely.
+
+4
+00:00:29,000 --> 00:00:38,800
+Liam Patel: Grouping cues by speaker turn and keeping each chunk bounded under a token budget solves precision &amp; citation grounding.
