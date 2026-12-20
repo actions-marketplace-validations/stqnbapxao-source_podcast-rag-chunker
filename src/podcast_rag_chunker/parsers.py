@@ -361,7 +361,18 @@ class TranscriptParser:
         raise TranscriptParseError(f"Unsupported transcript format: {fmt}")
 
     def _parse_srt(self, content: str, source_name: str) -> ParsedTranscript:
-        """Parse SubRip (``.srt``) caption blocks."""
+        """Parse SubRip (``.srt``) caption blocks.
+
+        Args:
+            content: Normalized UTF-8 SRT payload without BOM.
+            source_name: Label used in diagnostics and error messages.
+
+        Returns:
+            Normalized :class:`ParsedTranscript`.
+
+        Raises:
+            TranscriptParseError: If cue blocks lack valid timestamps or no cues remain.
+        """
         normalized = content.replace("\r\n", "\n").replace("\r", "\n")
         blocks = re.split(r"\n\s*\n+", normalized.strip())
         cues: list[TranscriptCue] = []
@@ -411,7 +422,18 @@ class TranscriptParser:
         )
 
     def _parse_vtt(self, content: str, source_name: str) -> ParsedTranscript:
-        """Parse WebVTT (``.vtt``) caption blocks, voice tags, and comments."""
+        """Parse WebVTT (``.vtt``) caption blocks, voice tags, and comments.
+
+        Args:
+            content: Normalized UTF-8 WebVTT payload without BOM.
+            source_name: Label used in diagnostics and error messages.
+
+        Returns:
+            Normalized :class:`ParsedTranscript`.
+
+        Raises:
+            TranscriptParseError: If the ``WEBVTT`` header is missing or cues fail to parse.
+        """
         normalized = content.replace("\r\n", "\n").replace("\r", "\n")
         blocks = re.split(r"\n\s*\n+", normalized.strip())
         if not blocks:
@@ -480,13 +502,31 @@ class TranscriptParser:
         )
 
     def _estimate_duration(self, text: str) -> float:
-        """Estimate speaking duration for an open-ended final cue."""
+        """Estimate speaking duration for an open-ended final cue.
+
+        Args:
+            text: Spoken words of the final cue.
+
+        Returns:
+            Estimated duration in seconds (minimum ``1.0``).
+        """
         words = len(text.split())
         seconds = words / (self._default_wpm / 60.0)
         return round(max(1.0, seconds), 2)
 
     def _parse_json(self, content: str, source_name: str) -> ParsedTranscript:
-        """Parse timestamped JSON transcript arrays or structured episode objects."""
+        """Parse timestamped JSON transcript arrays or structured episode objects.
+
+        Args:
+            content: Decoded JSON payload string.
+            source_name: Label used in diagnostics and error messages.
+
+        Returns:
+            Normalized :class:`ParsedTranscript` with extracted metadata if present.
+
+        Raises:
+            TranscriptParseError: If JSON syntax or segment structure is invalid.
+        """
         try:
             payload = json.loads(content)
         except json.JSONDecodeError as exc:
@@ -594,7 +634,19 @@ class TranscriptParser:
     def _extract_json_times(
         item: dict[str, Any], idx: int, source_name: str
     ) -> tuple[float, float | None]:
-        """Extract start and optional end timestamps from flexible JSON segment keys."""
+        """Extract start and optional end timestamps from flexible JSON segment keys.
+
+        Args:
+            item: JSON segment mapping.
+            idx: One-based segment index for error messages.
+            source_name: Label used in error diagnostics.
+
+        Returns:
+            Tuple of ``(start_seconds, optional_end_seconds)``.
+
+        Raises:
+            TranscriptParseError: If no valid start timestamp field is found.
+        """
         ms_start_keys = ("start_ms", "startMs")
         sec_start_keys = ("start", "start_seconds", "start_time", "from", "offset")
         ms_end_keys = ("end_ms", "endMs")
@@ -637,7 +689,18 @@ class TranscriptParser:
         return start_sec, end_sec
 
     def _parse_markdown(self, content: str, source_name: str) -> ParsedTranscript:
-        """Parse timestamped Markdown transcripts with optional metadata headers."""
+        """Parse timestamped Markdown transcripts with optional metadata headers.
+
+        Args:
+            content: Decoded UTF-8 Markdown payload.
+            source_name: Label used in diagnostics and error messages.
+
+        Returns:
+            Normalized :class:`ParsedTranscript`.
+
+        Raises:
+            TranscriptParseError: If zero timestamped turns are discovered.
+        """
         lines = content.replace("\r\n", "\n").replace("\r", "\n").split("\n")
         meta_fields: dict[str, str] = {}
         parsed_rows: list[tuple[float, float | None, str, str | None, str | None]] = []
@@ -648,7 +711,11 @@ class TranscriptParser:
         active_lines: list[str] = []
 
         def flush_active() -> None:
-            """Persist the currently accumulated Markdown timestamp block as a cue row."""
+            """Persist the currently accumulated Markdown timestamp block as a cue row.
+
+            Returns:
+                None.
+            """
             if active_start is None:
                 return
             combined = " ".join(part.strip() for part in active_lines if part.strip())
@@ -724,7 +791,14 @@ class TranscriptParser:
         self,
         rows: list[tuple[float, float | None, str, str | None, str | None]],
     ) -> list[TranscriptCue]:
-        """Fill missing end timestamps using the following cue start or speaking rate."""
+        """Fill missing end timestamps using the following cue start or speaking rate.
+
+        Args:
+            rows: Parsed raw tuples ``(start, end, text, speaker, cue_id)``.
+
+        Returns:
+            List of :class:`TranscriptCue` objects with resolved end times.
+        """
         if not rows:
             return []
         rows_sorted = sorted(rows, key=lambda row: row[0])

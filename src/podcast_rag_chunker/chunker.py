@@ -25,7 +25,14 @@ _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
 
 
 def _slugify(value: str) -> str:
-    """Create a deterministic filesystem- and vector-DB-safe identifier prefix."""
+    """Create a deterministic filesystem- and vector-DB-safe identifier prefix.
+
+    Args:
+        value: Raw episode ID, title, or source filename.
+
+    Returns:
+        Lowercase ASCII slug capped at 48 characters.
+    """
     cleaned = re.sub(r"[^a-z0-9]+", "-", value.casefold()).strip("-")
     return cleaned[:48] or "episode"
 
@@ -154,7 +161,11 @@ class SemanticRagChunker:
         bucket: list[TranscriptCue] = [cues[0]]
 
         def flush_bucket() -> None:
-            """Finalize accumulated cues into an immutable SpeakerTurn."""
+            """Finalize accumulated cues into an immutable SpeakerTurn.
+
+            Returns:
+                None.
+            """
             joined = " ".join(c.text for c in bucket).strip()
             speaker = bucket[0].speaker
             turns.append(
@@ -193,6 +204,12 @@ class SemanticRagChunker:
 
         Adjacent units sharing the same ``turn_index`` and ``speaker`` merge onto
         one speaker paragraph without repeating the speaker prefix.
+
+        Args:
+            units: Ordered segment units to format.
+
+        Returns:
+            Formatted chunk text with speaker labels preserved.
         """
         if not units:
             return ""
@@ -220,7 +237,14 @@ class SemanticRagChunker:
         return "\n".join(lines)
 
     def _prefix_budget_for(self, speaker: str | None) -> int:
-        """Compute worst-case token overhead added by speaker/timestamp prefix."""
+        """Compute worst-case token overhead added by speaker/timestamp prefix.
+
+        Args:
+            speaker: Optional speaker attribution for the turn.
+
+        Returns:
+            Estimated token count of the turn's line prefix.
+        """
         prefix = "[00:00:00] " if self.include_speaker_timestamps else ""
         if speaker:
             prefix += f"{speaker}: "
@@ -236,7 +260,19 @@ class SemanticRagChunker:
         text: str,
         budget: int,
     ) -> list[_SegmentUnit]:
-        """Split a single cue or monologue along sentence then word boundaries."""
+        """Split a single cue or monologue along sentence then word boundaries.
+
+        Args:
+            turn_index: Sequential index of the owning turn.
+            speaker: Optional speaker attribution.
+            start_seconds: Cue start time in seconds.
+            end_seconds: Cue end time in seconds.
+            text: Spoken body text to split.
+            budget: Maximum body token count per emitted unit.
+
+        Returns:
+            List of bounded :class:`_SegmentUnit` pieces with interpolated timings.
+        """
         sentences = [part.strip() for part in _SENTENCE_SPLIT_RE.split(text) if part.strip()]
         if not sentences:
             sentences = [text.strip()]
@@ -318,7 +354,14 @@ class SemanticRagChunker:
         return units
 
     def _turn_to_units(self, turn: SpeakerTurn) -> list[_SegmentUnit]:
-        """Decompose a speaker turn into units guaranteed to fit inside ``max_tokens``."""
+        """Decompose a speaker turn into units guaranteed to fit inside ``max_tokens``.
+
+        Args:
+            turn: Assembled speaker turn.
+
+        Returns:
+            List of segment units ready for chunk packing.
+        """
         prefix_overhead = self._prefix_budget_for(turn.speaker)
         unit_budget = max(1, self.max_tokens - prefix_overhead)
 
@@ -352,7 +395,15 @@ class SemanticRagChunker:
         flushed_units: Sequence[_SegmentUnit],
         next_units: Sequence[_SegmentUnit],
     ) -> list[_SegmentUnit]:
-        """Select trailing complete units within ``overlap_tokens`` that never split the next turn."""
+        """Select trailing complete units within ``overlap_tokens`` without splitting the next turn.
+
+        Args:
+            flushed_units: Units belonging to the chunk just flushed.
+            next_units: Units belonging to the upcoming speaker turn or segment.
+
+        Returns:
+            Trailing subset of ``flushed_units`` carried forward as overlap.
+        """
         if self.overlap_tokens <= 0 or not flushed_units:
             return []
 
@@ -416,7 +467,14 @@ class SemanticRagChunker:
         current_overlap_tokens = 0
 
         def flush_current(next_group: Sequence[_SegmentUnit] | None) -> list[_SegmentUnit]:
-            """Commit active chunk units and compute safe trailing overlap for next turn."""
+            """Commit active chunk units and compute safe trailing overlap for next turn.
+
+            Args:
+                next_group: Upcoming units after the flush, or ``None`` at end of stream.
+
+            Returns:
+                Overlap units seeded into the next active chunk.
+            """
             nonlocal current_units, current_overlap_tokens
             if not current_units:
                 return []

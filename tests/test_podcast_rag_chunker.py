@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -633,3 +635,36 @@ def test_auto_format_detection_error_on_ambiguous_text() -> None:
     """Raise TranscriptParseError when auto-detection encounters unformatted prose."""
     with pytest.raises(TranscriptParseError):
         TranscriptParser().parse_text("Just plain prose without any timestamps.", input_format="auto")
+
+
+def test_python_m_cli_help_no_runpy_warning() -> None:
+    """Verify python -W error -m podcast_rag_chunker.cli --help emits zero RuntimeWarnings."""
+    proc = subprocess.run(
+        [sys.executable, "-W", "error", "-m", "podcast_rag_chunker.cli", "--help"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0
+    assert proc.stderr == ""
+    assert "podcast-rag-chunker" in proc.stdout
+
+    # Lazy CLI __getattr__ export still resolves cleanly
+    import podcast_rag_chunker
+
+    assert podcast_rag_chunker.main is main
+    with pytest.raises(AttributeError):
+        _ = podcast_rag_chunker.nonexistent_symbol
+
+
+def test_samefile_guard_blocks_nonexistent_parent_traversal(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Block output paths like newdir/../ep.srt before mkdir -p creates newdir."""
+    transcript = tmp_path / "ep.srt"
+    transcript.write_text("1\n00:00:01,000 --> 00:00:03,000\nHost: Safe guard.\n", encoding="utf-8")
+    traversal = tmp_path / "nonexistent_dir" / ".." / "ep.srt"
+
+    assert main(["chunk", str(transcript), "--output", str(traversal)]) == 2
+    assert "Refusing to overwrite" in capsys.readouterr().err
+    assert not (tmp_path / "nonexistent_dir").exists()

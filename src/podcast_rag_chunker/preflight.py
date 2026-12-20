@@ -129,14 +129,29 @@ _TRACKING_HOSTS = (
 
 
 def _local_name(tag: str) -> str:
-    """Return local XML element name without namespace URI."""
+    """Return local XML element name without namespace URI.
+
+    Args:
+        tag: Element tag string with optional ``{namespace}`` prefix.
+
+    Returns:
+        Lowercase local element name.
+    """
     if "}" in tag:
         return tag.rsplit("}", 1)[1].lower()
     return tag.lower()
 
 
 def _child_text(element: ET.Element, *names: str) -> str:
-    """Return trimmed text of the first matching direct child tag by local name."""
+    """Return trimmed text of the first matching direct child tag by local name.
+
+    Args:
+        element: Parent XML element.
+        *names: Candidate local tag names matched case-insensitively.
+
+    Returns:
+        Trimmed text content or empty string if missing.
+    """
     wanted = {name.lower() for name in names}
     for child in element:
         if _local_name(child.tag) in wanted:
@@ -147,7 +162,14 @@ def _child_text(element: ET.Element, *names: str) -> str:
 
 
 def _parse_duration_seconds(raw: str) -> float | None:
-    """Parse ``itunes:duration`` values into seconds, or return None if invalid."""
+    """Parse ``itunes:duration`` values into seconds, or return None if invalid.
+
+    Args:
+        raw: Raw duration text such as ``00:38:40``, ``24:15``, or ``1455``.
+
+    Returns:
+        Duration in seconds, or ``None`` if empty or unparseable.
+    """
     text = raw.strip()
     if not text:
         return None
@@ -158,7 +180,14 @@ def _parse_duration_seconds(raw: str) -> float | None:
 
 
 def _is_private_host(hostname: str) -> bool:
-    """Return True if hostname targets localhost, internal domains, or private IP ranges."""
+    """Return True if hostname targets localhost, internal domains, or private IP ranges.
+
+    Args:
+        hostname: Parsed URL hostname.
+
+    Returns:
+        True when the host is private, loopback, link-local, CGNAT, or reserved.
+    """
     host = hostname.strip(".").casefold()
     if not host:
         return True
@@ -465,7 +494,18 @@ class PodcastRssInspector:
 
     @staticmethod
     def _parse_xml_root(xml_text: str, source_name: str) -> ET.Element:
-        """Safely parse RSS/Atom XML while rejecting DOCTYPE and ENTITY declarations."""
+        """Safely parse RSS/Atom XML while rejecting DOCTYPE and ENTITY declarations.
+
+        Args:
+            xml_text: Raw XML document string.
+            source_name: Label used in error diagnostics.
+
+        Returns:
+            Parsed root :class:`xml.etree.ElementTree.Element`.
+
+        Raises:
+            RssParseError: If unsafe DTD declarations exist or XML syntax is invalid.
+        """
         if _UNSAFE_XML_RE.search(xml_text):
             raise RssParseError(
                 f"Unsafe XML rejected in {source_name}: DOCTYPE and ENTITY declarations are disallowed."
@@ -626,7 +666,14 @@ class PodcastRssInspector:
 
     @staticmethod
     def _extract_atom_webpage_link(node: ET.Element) -> str:
-        """Extract alternate or default HTML link from an Atom feed or entry."""
+        """Extract alternate or default HTML link from an Atom feed or entry.
+
+        Args:
+            node: Atom ``<feed>`` or ``<entry>`` XML element.
+
+        Returns:
+            Extracted webpage URL, or empty string if absent.
+        """
         fallback = ""
         for child in node:
             if _local_name(child.tag) != "link":
@@ -644,7 +691,16 @@ class PodcastRssInspector:
     def _inspect_episode(
         self, item: ET.Element, *, idx: int, feed_format: str
     ) -> RssEpisodeRecord:
-        """Inspect one RSS ``<item>`` or Atom ``<entry>``."""
+        """Inspect one RSS ``<item>`` or Atom ``<entry>``.
+
+        Args:
+            item: Episode XML element.
+            idx: One-based sequential index within the feed.
+            feed_format: Detected feed format (``RSS_2_0`` or ``ATOM_1_0``).
+
+        Returns:
+            Populated :class:`RssEpisodeRecord` with enclosure URL validation.
+        """
         ep_warnings: list[str] = []
         title = _child_text(item, "title") or f"Episode #{idx}"
         published_at = _child_text(item, "pubdate", "published", "updated")

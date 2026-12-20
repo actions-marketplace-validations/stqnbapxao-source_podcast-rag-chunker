@@ -231,7 +231,7 @@ runs:
           fi
 
           if [[ -n "$INPUT_OUTPUT_PATH" ]]; then
-            python -c "import os,sys; t,tr,rs=sys.argv[1:4]; os.path.exists(t) and any(p and os.path.exists(p) and os.path.samefile(t,p) for p in (tr,rs)) and sys.exit('output_path must not overwrite an input file.')" "$INPUT_OUTPUT_PATH" "$INPUT_TRANSCRIPT_PATH" "$INPUT_RSS_PATH"
+            python -c "import os,sys; t,tr,rs=sys.argv[1:4]; t_real=os.path.realpath(t); any(p and ((os.path.exists(t) and os.path.exists(p) and os.path.samefile(t,p)) or t_real == os.path.realpath(p)) for p in (tr,rs)) and sys.exit('output_path must not overwrite an input file.')" "$INPUT_OUTPUT_PATH" "$INPUT_TRANSCRIPT_PATH" "$INPUT_RSS_PATH"
             mkdir -p "$(dirname "$INPUT_OUTPUT_PATH")"
             cp "$CHUNK_OUT" "$INPUT_OUTPUT_PATH"
             FINAL_OUTPUT_PATH="$INPUT_OUTPUT_PATH"

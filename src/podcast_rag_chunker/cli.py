@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Sequence
@@ -23,18 +24,39 @@ from .preflight import PodcastRssInspector
 
 
 def _render_chunk_jsonl(result: ChunkingResult) -> str:
-    """Serialize chunks as newline-delimited JSON objects (JSONL)."""
+    """Serialize chunks as newline-delimited JSON objects (JSONL).
+
+    Args:
+        result: Completed chunking result.
+
+    Returns:
+        Newline-delimited JSON string ending with a newline.
+    """
     lines = [json.dumps(chunk.to_dict(), ensure_ascii=False) for chunk in result.chunks]
     return "\n".join(lines) + "\n"
 
 
 def _render_chunk_json(result: ChunkingResult) -> str:
-    """Serialize complete chunking summary and chunk list as formatted JSON."""
+    """Serialize complete chunking summary and chunk list as formatted JSON.
+
+    Args:
+        result: Completed chunking result.
+
+    Returns:
+        Pretty-printed JSON document string.
+    """
     return json.dumps(result.to_dict(), ensure_ascii=False, indent=2) + "\n"
 
 
 def _render_chunk_markdown(result: ChunkingResult) -> str:
-    """Render chunks as Markdown sections with ``[HH:MM:SS]`` citations and metadata."""
+    """Render chunks as Markdown sections with ``[HH:MM:SS]`` citations and metadata.
+
+    Args:
+        result: Completed chunking result.
+
+    Returns:
+        Markdown document string ending with a newline.
+    """
     lines = [
         "## Podcast RAG chunks",
         "",
@@ -77,7 +99,15 @@ def _render_chunk_markdown(result: ChunkingResult) -> str:
 
 
 def _render_preflight_report(result: RssPreflightResult, *, markdown: bool) -> str:
-    """Render human-readable text or Markdown report for RSS & audio URL preflight."""
+    """Render human-readable text or Markdown report for RSS & audio URL preflight.
+
+    Args:
+        result: Completed preflight inspection result.
+        markdown: Emit Markdown headings and table syntax when True.
+
+    Returns:
+        Formatted preflight report string ending with a newline.
+    """
     prefix = "- " if markdown else ""
     lines = [
         "## Podcast RSS preflight" if markdown else "Podcast RSS preflight",
@@ -153,7 +183,16 @@ def _render_inspect_report(
     *,
     fmt: str,
 ) -> str:
-    """Render transcript summary statistics and chunk estimate."""
+    """Render transcript summary statistics and chunk estimate.
+
+    Args:
+        parsed: Parsed local transcript object.
+        chunk_preview: Dry-run chunking output for token and chunk estimates.
+        fmt: Desired output format (``text``, ``json``, or ``markdown``).
+
+    Returns:
+        Rendered summary string ending with a newline.
+    """
     payload = {
         "source_file": parsed.metadata.source_file,
         "source_format": parsed.source_format,
@@ -350,6 +389,9 @@ class PodcastRagCli:
             output: Destination path, or ``None`` for stdout.
             protected: Local input file paths that must never be overwritten.
 
+        Returns:
+            None.
+
         Raises:
             OutputOverwriteError: If ``output`` points to the same file as a protected input.
             OSError: If writing to stdout or ``output`` fails.
@@ -359,8 +401,13 @@ class PodcastRagCli:
             return
 
         try:
+            target_real = os.path.realpath(output)
             for src in protected:
-                if src is not None and output.exists() and src.exists() and output.samefile(src):
+                if src is None:
+                    continue
+                same_existing = output.exists() and src.exists() and output.samefile(src)
+                same_resolved = target_real == os.path.realpath(src)
+                if same_existing or same_resolved:
                     raise OutputOverwriteError(
                         f"Refusing to overwrite protected input file: {output}"
                     )
