@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "podcast-rag-chunker"
-version = "0.1.1"
+version = "0.1.2"
 description = "Offline Podcast RSS audio-URL preflight & SRT/VTT/JSON/Markdown speaker-turn-safe RAG chunker CLI and GitHub Action (zero heavy ML deps)."
 readme = "README.md"
 license = "MIT"

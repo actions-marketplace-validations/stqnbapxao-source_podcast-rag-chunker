@@ -1,6 +1,6 @@
 name: "StructMint Podcast RSS Preflight & RAG Chunker"
 author: "StructMint"
-description: "Offline Podcast RSS audio-URL preflight (catches blob: and HTML pages) and speaker-turn-safe SRT/VTT/JSON/Markdown RAG chunking."
+description: "Offline Podcast RSS audio-URL preflight (catches blob:/HTML traps) and speaker-turn-safe SRT/VTT/JSON RAG chunking."
 branding:
   icon: "mic"
   color: "purple"

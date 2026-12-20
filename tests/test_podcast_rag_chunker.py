@@ -714,7 +714,10 @@ def test_v011_agent_files_and_packaging_metadata() -> None:
     import podcast_rag_chunker
 
     repo_root = Path(__file__).resolve().parent.parent
-    assert podcast_rag_chunker.__version__ == "0.1.1"
+    assert podcast_rag_chunker.__version__ == "0.1.2"
+    action_yml = (repo_root / "action.yml").read_text(encoding="utf-8")
+    desc_line = next(line for line in action_yml.splitlines() if line.startswith("description:"))
+    assert len(desc_line.split(":", 1)[1].strip().strip('"')) < 125
     for fname in ("AGENTS.md", "CLAUDE.md"):
         fpath = repo_root / fname
         assert fpath.is_file()

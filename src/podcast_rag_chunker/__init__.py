@@ -30,7 +30,7 @@ from .preflight import AudioUrlValidator, PodcastRssInspector
 if TYPE_CHECKING:
     from .cli import PodcastRagCli, main
 
-__version__ = "0.1.1"
+__version__ = "0.1.2"
 
 
 def __getattr__(name: str) -> Any:
