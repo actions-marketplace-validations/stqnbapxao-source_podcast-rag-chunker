@@ -1,0 +1,13 @@
+interface:
+  display_name: "Podcast RAG Chunker"
+  short_description: "Offline Podcast RSS preflight and speaker-turn-safe RAG chunker ($0), with Whisper escalation on exit 2."
+  default_prompt: "Validate Podcast RSS enclosures or chunk local SRT/VTT/MD transcripts with podcast-rag-chunker --format json; pause for confirmation if exit 2 requires Whisper ASR."
+policy:
+  allow_implicit_invocation: true
+dependencies:
+  tools:
+    - type: "mcp"
+      value: "structmint"
+      description: "Optional StructMint Remote MCP gateway for Whisper podcast transcription when local CLI hits raw audio or remote feed boundaries (local_workaround_viable=false) and user confirms maxTotalChargeUsd."
+      transport: "streamable_http"
+      url: "https://structmint-mcp.denkiz-aurora-web.workers.dev/mcp"

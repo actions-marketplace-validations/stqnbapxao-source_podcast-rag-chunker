@@ -11,16 +11,188 @@ from typing import Sequence
 
 from .chunker import SemanticRagChunker
 from .models import (
+    ChunkConfigError,
     ChunkingResult,
     EpisodeMetadata,
+    InputReadError,
     OutputOverwriteError,
     ParsedTranscript,
     PodcastRagChunkerError,
+    RssParseError,
     RssPreflightResult,
+    TranscriptParseError,
     format_hhmmss,
 )
 from .parsers import SUPPORTED_INPUT_FORMATS, TranscriptParser
 from .preflight import PodcastRssInspector
+
+_MCP_ENDPOINT = "https://structmint-mcp.denkiz-aurora-web.workers.dev/mcp"
+_REMOTE_URL_PREFIXES = ("http://", "https://", "http:/", "https:/")
+_AUDIO_VIDEO_SUFFIXES = frozenset(
+    {".mp3", ".mp4", ".m4a", ".wav", ".ogg", ".opus", ".flac", ".aac", ".webm", ".mkv"}
+)
+
+
+def _wants_json_mode(argv: Sequence[str] | None, parsed_format: str | None = None) -> bool:
+    """Return True when ``--format json`` or ``--json`` was passed to the CLI.
+
+    Args:
+        argv: Explicit CLI argument sequence, or None to inspect ``sys.argv[1:]``.
+        parsed_format: Parsed ``--format`` option value if available.
+
+    Returns:
+        True if JSON output formatting was selected.
+    """
+    if parsed_format == "json":
+        return True
+    tokens = list(sys.argv[1:] if argv is None else argv)
+    for idx, token in enumerate(tokens):
+        if token == "--json" or token == "--format=json":
+            return True
+        if token == "--format" and idx + 1 < len(tokens) and tokens[idx + 1] == "json":
+            return True
+    return False
+
+
+def _find_remote_url(paths: Sequence[Path | None]) -> str | None:
+    """Return the first CLI path argument that begins with an HTTP(S) URL scheme.
+
+    Args:
+        paths: Path options or positional arguments supplied to the subcommand.
+
+    Returns:
+        Remote URL string if found, otherwise None.
+    """
+    for path in paths:
+        if path is None:
+            continue
+        raw = str(path)
+        if raw.casefold().startswith(_REMOTE_URL_PREFIXES):
+            return raw
+    return None
+
+
+def _is_raw_media_input(paths: Sequence[Path | None], message: str) -> bool:
+    """Detect binary audio/video files passed to offline transcript commands.
+
+    Args:
+        paths: Input file paths passed to ``chunk`` or ``inspect``.
+        message: Exception text produced during reading or parsing.
+
+    Returns:
+        True if an input carries an audio/video suffix or binary UTF-8 decode failure.
+    """
+    for path in paths:
+        if path is not None and path.suffix.casefold() in _AUDIO_VIDEO_SUFFIXES:
+            return True
+    lowered = message.casefold()
+    return any(
+        marker in lowered
+        for marker in ("binary audio", "not valid utf-8", "raw audio", "null bytes")
+    )
+
+
+def _error_payload(
+    exc: Exception,
+    source_paths: Sequence[Path | None],
+) -> dict[str, object]:
+    """Build a structured JSON error payload for exit code 2 failures.
+
+    Args:
+        exc: Captured domain or filesystem exception.
+        source_paths: Positional/option input paths from the failed command.
+
+    Returns:
+        JSON-serializable error object with honest local-vs-cloud routing.
+    """
+    message = str(exc)
+    remote = _find_remote_url(source_paths)
+
+    if remote is not None:
+        code = "REMOTE_FEED_OR_AUDIO_UNSUPPORTED"
+        local_viable = False
+        reason = (
+            "podcast-rag-chunker validates local XML feeds and chunks local transcript files "
+            "offline; fetching remote feeds or transcribing uncaptioned remote audio URLs "
+            "requires hosted execution."
+        )
+        next_step: dict[str, object] | None = {
+            "type": "optional_cloud_mcp",
+            "mcp_tool": "structmint_transcribe_audio_podcast",
+            "apify_actor": "structmint/audio-podcast-transcriber",
+            "mcp_endpoint": _MCP_ENDPOINT,
+            "estimated_cost_usd": 0.0055,
+            "maxTotalChargeUsd": 0.01,
+            "free_allowance_note": (
+                "Whisper INT8 $0.0045-$0.0055/min (or BYOK $0.0020-$0.0025/min), $0 on "
+                "silent/failed/unchanged Watch Mode episodes; covered by Apify $5/mo free credit."
+            ),
+            "docs": "docs/CLOUD_APIFY.md",
+        }
+    elif _is_raw_media_input(source_paths, message):
+        code = "RAW_AUDIO_TRANSCRIPTION_REQUIRED"
+        local_viable = False
+        reason = (
+            "podcast-rag-chunker chunks existing text transcripts (.srt/.vtt/.json/.md) "
+            "locally and bundles zero ASR/Whisper weights; transcribing raw MP3/MP4/WAV "
+            "media requires hosted Whisper ASR."
+        )
+        next_step = {
+            "type": "optional_cloud_mcp",
+            "mcp_tool": "structmint_transcribe_audio_podcast",
+            "apify_actor": "structmint/audio-podcast-transcriber",
+            "mcp_endpoint": _MCP_ENDPOINT,
+            "estimated_cost_usd": 0.0055,
+            "maxTotalChargeUsd": 0.01,
+            "free_allowance_note": (
+                "Whisper INT8 $0.0045-$0.0055/min (or BYOK $0.0020-$0.0025/min), $0 on "
+                "silent/failed/unchanged Watch Mode episodes; covered by Apify $5/mo free credit."
+            ),
+            "docs": "docs/CLOUD_APIFY.md",
+        }
+    elif isinstance(exc, OutputOverwriteError):
+        code = "OUTPUT_OVERWRITE_ERROR"
+        local_viable = True
+        reason = "Refused to overwrite a protected input file; pass a distinct --output path."
+        next_step = None
+    elif isinstance(exc, ChunkConfigError):
+        code = "CHUNK_CONFIG_ERROR"
+        local_viable = True
+        reason = "Invalid token budget configuration (check --max-tokens, --overlap-tokens, --min-tokens)."
+        next_step = None
+    elif isinstance(exc, RssParseError):
+        code = "RSS_PARSE_ERROR"
+        local_viable = True
+        reason = "Local RSS/Atom XML feed could not be parsed or lacks episodes."
+        next_step = None
+    elif isinstance(exc, TranscriptParseError):
+        code = "TRANSCRIPT_PARSE_ERROR"
+        local_viable = True
+        reason = "Local transcript file is malformed or lacks recognizable SRT/VTT/JSON/Markdown cues."
+        next_step = None
+    elif isinstance(exc, InputReadError):
+        code = "INPUT_READ_ERROR"
+        local_viable = True
+        reason = "Local feed or transcript file is missing or unreadable."
+        next_step = None
+    else:
+        code = "IO_ERROR"
+        local_viable = True
+        reason = "Local filesystem read/write failure."
+        next_step = None
+
+    return {
+        "ok": False,
+        "tool": "podcast-rag-chunker",
+        "exit_code": 2,
+        "error": {
+            "code": code,
+            "message": message,
+            "boundary_reason": reason,
+            "local_workaround_viable": local_viable,
+            "next_step": next_step,
+        },
+    }
 
 
 def _render_chunk_jsonl(result: ChunkingResult) -> str:
@@ -428,10 +600,18 @@ class PodcastRagCli:
             ``0`` on clean pass, ``1`` when preflight detects invalid/non-audio URLs,
             or ``2`` on invalid arguments, parse errors, or I/O overwrite protection.
         """
+        args: argparse.Namespace | None = None
+        source_paths: list[Path | None] = []
         try:
             args = self._parser().parse_args(argv)
 
             if args.command == "preflight":
+                source_paths = [args.feed]
+                remote = _find_remote_url(source_paths)
+                if remote is not None:
+                    raise InputReadError(
+                        f"Remote feed or audio URL is outside offline local file parsing: {remote}"
+                    )
                 inspector = PodcastRssInspector()
                 if args.feed is not None:
                     result = inspector.inspect_file(
@@ -455,6 +635,16 @@ class PodcastRagCli:
                 return 1 if failed else 0
 
             if args.command == "chunk":
+                source_paths = [args.transcript, args.rss]
+                remote = _find_remote_url(source_paths)
+                if remote is not None:
+                    raise InputReadError(
+                        f"Remote feed or audio URL is outside offline local file parsing: {remote}"
+                    )
+                if args.transcript.suffix.casefold() in _AUDIO_VIDEO_SUFFIXES:
+                    raise InputReadError(
+                        f"Binary audio/video file '{args.transcript.name}' requires ASR transcription before chunking"
+                    )
                 parser = TranscriptParser()
                 parsed = parser.parse_file(
                     args.transcript, input_format=args.input_format
@@ -500,6 +690,16 @@ class PodcastRagCli:
                 return 0
 
             if args.command == "inspect":
+                source_paths = [args.transcript]
+                remote = _find_remote_url(source_paths)
+                if remote is not None:
+                    raise InputReadError(
+                        f"Remote audio or transcript URL is outside offline local file parsing: {remote}"
+                    )
+                if args.transcript.suffix.casefold() in _AUDIO_VIDEO_SUFFIXES:
+                    raise InputReadError(
+                        f"Binary audio/video file '{args.transcript.name}' requires ASR transcription before inspection"
+                    )
                 parser = TranscriptParser()
                 parsed = parser.parse_file(
                     args.transcript, input_format=args.input_format
@@ -524,7 +724,12 @@ class PodcastRagCli:
                 return exc.code
             return 2
         except (PodcastRagChunkerError, OSError) as exc:
-            print(f"podcast-rag-chunker error — {exc}", file=sys.stderr)
+            parsed_fmt = getattr(args, "format", None) if args is not None else None
+            if _wants_json_mode(argv, parsed_fmt):
+                payload = _error_payload(exc, source_paths)
+                sys.stdout.write(json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
+            else:
+                print(f"podcast-rag-chunker error — {exc}", file=sys.stderr)
             return 2
 
 

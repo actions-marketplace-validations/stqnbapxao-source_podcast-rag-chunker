@@ -668,3 +668,62 @@ def test_samefile_guard_blocks_nonexistent_parent_traversal(
     assert main(["chunk", str(transcript), "--output", str(traversal)]) == 2
     assert "Refusing to overwrite" in capsys.readouterr().err
     assert not (tmp_path / "nonexistent_dir").exists()
+
+
+def test_json_error_diagnostics_on_audio_and_remote_boundaries(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Emit structured JSON next_step on raw audio files and remote RSS/audio URLs."""
+    mp3_file = tmp_path / "episode.mp3"
+    mp3_file.write_bytes(b"ID3\x03\x00\x00\x00\x00\x00\x00binary-mp3")
+
+    assert main(["chunk", str(mp3_file), "--format", "json"]) == 2
+    cap = capsys.readouterr()
+    assert cap.err == ""
+    payload = json.loads(cap.out)
+    assert payload["ok"] is False
+    assert payload["tool"] == "podcast-rag-chunker"
+    assert payload["exit_code"] == 2
+    assert payload["error"]["code"] == "RAW_AUDIO_TRANSCRIPTION_REQUIRED"
+    assert payload["error"]["local_workaround_viable"] is False
+    nxt = payload["error"]["next_step"]
+    assert nxt["mcp_tool"] == "structmint_transcribe_audio_podcast"
+    assert nxt["apify_actor"] == "structmint/audio-podcast-transcriber"
+    assert nxt["mcp_endpoint"] == "https://structmint-mcp.denkiz-aurora-web.workers.dev/mcp"
+    assert nxt["maxTotalChargeUsd"] == 0.01
+    assert nxt["docs"] == "docs/CLOUD_APIFY.md"
+
+    assert main(["preflight", "https://example.com/feed.xml", "--json"]) == 2
+    remote_cap = capsys.readouterr()
+    assert remote_cap.err == ""
+    remote_payload = json.loads(remote_cap.out)
+    assert remote_payload["error"]["code"] == "REMOTE_FEED_OR_AUDIO_UNSUPPORTED"
+    assert remote_payload["error"]["local_workaround_viable"] is False
+
+    assert main(["chunk", str(tmp_path / "missing.vtt"), "--format", "json"]) == 2
+    missing_cap = capsys.readouterr()
+    assert missing_cap.err == ""
+    missing_payload = json.loads(missing_cap.out)
+    assert missing_payload["error"]["code"] == "INPUT_READ_ERROR"
+    assert missing_payload["error"]["local_workaround_viable"] is True
+    assert missing_payload["error"]["next_step"] is None
+
+
+def test_v011_agent_files_and_packaging_metadata() -> None:
+    """Verify v0.1.1 version, <2 KB AGENTS/CLAUDE docs, openai.yaml, and pypi-publish workflow."""
+    import podcast_rag_chunker
+
+    repo_root = Path(__file__).resolve().parent.parent
+    assert podcast_rag_chunker.__version__ == "0.1.1"
+    for fname in ("AGENTS.md", "CLAUDE.md"):
+        fpath = repo_root / fname
+        assert fpath.is_file()
+        assert len(fpath.read_bytes()) < 2048
+
+    skill_md = repo_root / ".agents" / "skills" / "podcast-rag-chunker" / "SKILL.md"
+    openai_yaml = repo_root / ".agents" / "skills" / "podcast-rag-chunker" / "agents" / "openai.yaml"
+    pypi_yml = repo_root / ".github" / "workflows" / "pypi-publish.yml"
+    assert skill_md.is_file() and len(skill_md.read_text(encoding="utf-8").splitlines()) < 120
+    assert openai_yaml.is_file() and "structmint-mcp.denkiz-aurora-web.workers.dev/mcp" in openai_yaml.read_text(encoding="utf-8")
+    assert pypi_yml.is_file() and "pypa/gh-action-pypi-publish@release/v1" in pypi_yml.read_text(encoding="utf-8")
+
